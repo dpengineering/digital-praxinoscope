@@ -1,5 +1,29 @@
-# 4d Digital Praxinoscope Written in C
-Funny drawing app project
+# 4d Digital Praxinoscope
+
+## Architecture Summary
+
+### Components
+
+* **Node.js Server** (`server/server.js`)
+    * **Central Hub:** Receives animation frames (8 PNG images) via `POST /upload`.
+    * **Queue Management:** Manages a queue of animation batches.
+    * **Communication:** Broadcasts images to display clients via **WebSocket**.
+    * **Admin Panel:** Serves a UI at `/admin` for queue management.
+
+* **Rust Drawing App** (`src/main.rs`)
+    * **Animation Editor:** 8-frame animation editor with **onion skinning**.
+    * **Input Handling:** Custom touchscreen input handling via `input` devices.
+    * **Export:** Exports frames to the server.
+    * **Display:** Runs fullscreen on specified monitors.
+
+* **Electron Display Client** (`display_client/main.js`)
+    * **Environment:** Runs on Raspberry Pis.
+    * **Connection:** Connects to server via WebSocket.
+    * **Logic:** Displays 2 frames per Pi (based on `~/.config/id` file).
+    * **Reliability:** Auto-reconnects on disconnection.
+
+* **Python Launcher** (`start.py`)
+    * **Orchestration:** Maps touchscreens to monitors and launches drawing apps.
 
 ## Usage
 

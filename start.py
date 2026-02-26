@@ -13,6 +13,15 @@ except ImportError:
     print("  pip install evdev")
     sys.exit(1)
 
+try:
+    import tkinter as tk
+    from tkinter import font as tkfont
+except ImportError:
+    print("The 'tkinter' library is not available.")
+    sys.exit(1)
+
+import threading
+
 ARTIST_TO_MONITOR_MAPPING = {
     1: "DP-3",
     2: "DP-2", 
@@ -23,6 +32,10 @@ ARTIST_TO_MONITOR_MAPPING = {
 DRAWING_APP_PATH = "/home/softdev/programming/project/target/release/drawing_app_egui"
 NEEDS_SUDO_FOR_APP = True
 TOUCH_LISTEN_TIMEOUT_SEC = 60
+
+# Global reference for tkinter windows
+tap_windows = {}
+tk_root = None
 
 def run_command(cmd, check=True, use_sudo=False, silent=False):
     full_cmd = ["sudo", "-S"] + cmd if use_sudo and os.geteuid() != 0 else cmd
@@ -89,6 +102,142 @@ def get_touchscreen_devices():
             except:
                 continue
     return touchscreens
+
+def create_tap_ui(monitors):
+    """Create fullscreen 'Tap Here' windows on each monitor."""
+    global tap_windows, tk_root
+    
+    tk_root = tk.Tk()
+    tk_root.withdraw()  # Hide the root window
+    
+    tap_windows = {}
+    
+    for artist_num in range(1, 5):
+        monitor_name = ARTIST_TO_MONITOR_MAPPING[artist_num]
+        if monitor_name not in monitors:
+            continue
+            
+        monitor_info = monitors[monitor_name]
+        
+        # Create a toplevel window for each monitor
+        window = tk.Toplevel(tk_root)
+        window.title(f"Artist {artist_num}")
+        window.configure(bg='white')
+        
+        # Position and size to cover the entire monitor
+        window.geometry(f"{monitor_info['width']}x{monitor_info['height']}+{monitor_info['x_offset']}+{monitor_info['y_offset']}")
+        window.overrideredirect(True)  # Remove window decorations
+        window.attributes('-topmost', True)
+        
+        # Create main frame with grid for centering
+        frame = tk.Frame(window, bg='white')
+        frame.pack(expand=True, fill='both')
+        frame.grid_rowconfigure(0, weight=1)
+        frame.grid_columnconfigure(0, weight=1)
+        
+        # Create label for "Tap Here" text (centered)
+        label = tk.Label(
+            frame,
+            text=f"Artist {artist_num}\n\nTap Here",
+            font=('Helvetica', 72, 'bold'),
+            bg='white',
+            fg='black',
+            justify='center',
+            anchor='center'
+        )
+        label.grid(row=0, column=0, sticky='nsew')
+        
+        # Create checkmark label (hidden initially, centered)
+        checkmark = tk.Label(
+            frame,
+            text="✓",
+            font=('Helvetica', 200, 'bold'),
+            bg='green',
+            fg='white',
+            justify='center',
+            anchor='center'
+        )
+        
+        tap_windows[artist_num] = {
+            'window': window,
+            'frame': frame,
+            'label': label,
+            'checkmark': checkmark,
+            'monitor_name': monitor_name,
+            'completed': False
+        }
+    
+    # Update the display
+    tk_root.update()
+    return tap_windows
+
+def update_tap_ui_waiting(artist_num):
+    """Update UI to show which artist should tap now."""
+    global tap_windows, tk_root
+    
+    if tk_root is None:
+        return
+        
+    for num, win_info in tap_windows.items():
+        if win_info['completed']:
+            continue
+        if num == artist_num:
+            # Highlight the current artist's screen
+            win_info['frame'].configure(bg='#FFFFAA')  # Light yellow
+            win_info['label'].configure(
+                text=f"Artist {num}\n\nTAP NOW!",
+                bg='#FFFFAA',
+                fg='black'
+            )
+        else:
+            # Dim other screens
+            win_info['frame'].configure(bg='#CCCCCC')  # Gray
+            win_info['label'].configure(
+                text=f"Artist {num}\n\nWaiting...",
+                bg='#CCCCCC',
+                fg='#666666'
+            )
+    
+    tk_root.update()
+
+def update_tap_ui_complete(artist_num):
+    """Update UI to show checkmark when artist has tapped."""
+    global tap_windows, tk_root
+    
+    if tk_root is None or artist_num not in tap_windows:
+        return
+    
+    win_info = tap_windows[artist_num]
+    win_info['completed'] = True
+    
+    # Change background to green
+    win_info['window'].configure(bg='green')
+    win_info['frame'].configure(bg='green')
+    win_info['label'].grid_forget()  # Hide the "Tap Here" text
+    win_info['checkmark'].grid(row=0, column=0, sticky='nsew')  # Show checkmark (centered)
+    
+    tk_root.update()
+
+def close_tap_ui():
+    """Close all tap UI windows."""
+    global tap_windows, tk_root
+    
+    if tk_root is None:
+        return
+    
+    for win_info in tap_windows.values():
+        try:
+            win_info['window'].destroy()
+        except:
+            pass
+    
+    try:
+        tk_root.destroy()
+    except:
+        pass
+    
+    tap_windows = {}
+    tk_root = None
 
 def wait_for_touch(touchscreens, timeout_sec):
     devices = {}
@@ -160,6 +309,9 @@ def main():
         sys.exit(1)
 
     print("\nTouch Mapping Phase: Tap in order of Artist 1–4")
+    
+    # Create the tap UI on all monitors
+    create_tap_ui(monitors)
 
     mappings = []
     available = list(touchscreens)
@@ -168,9 +320,17 @@ def main():
         if not available:
             break
         print(f"\nArtist {artist} (Monitor: {monitor}) — Tap now...")
+        
+        # Update UI to highlight current artist
+        update_tap_ui_waiting(artist)
+        
         device = wait_for_touch(available, TOUCH_LISTEN_TIMEOUT_SEC)
         if device:
             print(f"Detected touch from: {device['name']}")
+            
+            # Update UI to show checkmark
+            update_tap_ui_complete(artist)
+            
             mappings.append({
                 'artist_num': artist,
                 'monitor_name': monitor,
@@ -182,12 +342,22 @@ def main():
             print(f"No touch detected for Artist {artist}")
 
     if not mappings:
+        close_tap_ui()
         print("No mappings created. Exiting.")
         sys.exit(1)
 
     print("\nFinal Mappings:")
     for m in mappings:
         print(f"  Artist {m['artist_num']}: {m['touchscreen']['name']} -> {m['monitor_name']}")
+
+    # Remove topmost attribute so Rust apps can appear on top
+    for win_info in tap_windows.values():
+        try:
+            win_info['window'].attributes('-topmost', False)
+        except:
+            pass
+    if tk_root:
+        tk_root.update()
 
     print("\nLaunching Applications...")
     launched = []
@@ -208,6 +378,10 @@ def main():
             print(f"Launched app for Artist {m['artist_num']} (PID: {proc.pid})")
         except Exception as e:
             print(f"Failed to launch for Artist {m['artist_num']}: {e}")
+
+    # Wait for Rust apps to initialize and take over the screen, then close UI
+    time.sleep(1.5)
+    close_tap_ui()
 
     print("\nWaiting for all applications to close...")
     for app in launched:
