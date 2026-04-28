@@ -2,6 +2,9 @@
 
 ## Architecture Summary
 
+### Getting Started
+The main server is located at softdev@praxinoscope-server.local (default dpea password)
+
 ### Components
 
 * **Node.js Server** (`server/server.js`)
@@ -63,3 +66,16 @@ A common issue with the drawing app setup is that swiping with 3 fingers will re
 ~ » gnome-extensions enable disable-gestures-2021@verycrazydog.gmail.com
 ```
 This didn't actually work, for reasons untold. This implementation is left as an exercise to future years. (In particular, it seemed to disable touch events).
+
+
+### TODO
+- [x] User instructions for tapping screens in order to register devices
+- [ ] Verification for resetting all frames
+- [ ] Saving frames to edit later
+- [ ] Auto-boot main computer
+- [ ] Fix screen 8
+- [ ] Ability to reset app without restarting computer
+- [ ] flip frames horizontally for mirror effect
+- [ ] increase mirror size
+- [ ] grease slip ring bearing
+- [ ] investigate incorporating an already existing drawing app such as Krita
